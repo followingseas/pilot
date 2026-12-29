@@ -18,7 +18,7 @@ Pilot 자체에는 AI·모델이 들어 있지 않다. 에이전트가 알아듣
 ## 설치
 
 ```bash
-npm install -g @followingseas/pilot   # 곧 제공 — 현재는 소스 설치를 사용
+npm install -g @followingseas/pilot
 ```
 
 ### 소스에서 설치
