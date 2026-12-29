@@ -37,7 +37,7 @@ const segmentsOf = (path: string): string[] =>
  * 따라간다 — 거기에 쓰면 그 파일이 생기기 때문이다. symlink 대상의 '..'은 OS처럼 symlink를 푼 뒤의 위치에서
  * 올라간다. realpathSync는 '..'을 문자열로 지워 다른 곳을 가리킬 수 있어 쓰지 않는다.
  */
-function realLocation(path: string): string {
+export function realLocation(path: string): string {
   const { root } = parse(path)
   const rest = segmentsOf(path.slice(root.length))
   let current = root

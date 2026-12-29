@@ -26,7 +26,8 @@ export function hasEmbeddedCredentials(url: string): boolean {
 // 에러 메시지·표시 문자열에 git URL의 자격증명(예: https://user:token@host)이 노출되지 않도록 마스킹
 export const redactCredentials = (text: string): string => text.replace(/\/\/[^/\s]+@/g, '//***@')
 
-export function normalizeRemoteUrl(url: string): string {
+// 같은 저장소의 https·ssh 주소를 같은 문자열로 만든다. 경로의 대소문자는 바꾸지 않는다
+function repoPath(url: string): string {
   let s = url.trim()
   const scp = s.match(/^(?:ssh:\/\/)?(?:[\w.-]+@)?([\w.-]+)[:/](.+)$/i)
   if (/^https?:\/\//i.test(s)) {
@@ -34,8 +35,13 @@ export function normalizeRemoteUrl(url: string): string {
   } else if (scp) {
     s = `${scp[1]}/${scp[2]}`
   }
-  return s.replace(/\.git$/, '').replace(/\/+$/, '').toLowerCase()
+  return s.replace(/\.git$/, '').replace(/\/+$/, '').replace(/^[^/]*/, host => host.toLowerCase())
 }
+
+export const normalizeRemoteUrl = (url: string): string => repoPath(url).toLowerCase()
+
+/** 캐시를 다시 써도 되는 같은 저장소인지. 경로의 대소문자를 구분하는 호스트가 있어, 대소문자만 달라도 다른 저장소로 본다 */
+export const isSameRepo = (a: string, b: string): boolean => repoPath(a) === repoPath(b)
 
 export function runGit(args: string[], opts: { cwd: string }): string {
   try {

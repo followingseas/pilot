@@ -1,9 +1,11 @@
 import type { Command } from 'commander'
 import confirm from '@inquirer/confirm'
-import { loadConfig, saveConfig } from '../../core/config.js'
-import { readDeclaration, writeDeclaration, declarationStatus, approveDeclaration } from '../../core/declaration.js'
+import { loadConfig } from '../../core/config.js'
+import { connectSource } from '../../core/connect.js'
+import {
+  readDeclaration, writeDeclaration, declarationStatus, approveDeclaration, connectionForDeclaration, type Declaration
+} from '../../core/declaration.js'
 import { detectProject, hasEmbeddedCredentials, isGitUrl } from '../../core/git.js'
-import { cloneSource, loadSource } from '../../core/source.js'
 import { applyRelease } from '../../core/apply.js'
 import { PilotError } from '../../core/errors.js'
 
@@ -16,7 +18,6 @@ export function registerInit(program: Command): void {
       const detected = detectProject(process.cwd())
       if (!detected) throw new PilotError('git 프로젝트가 아닙니다', 'git repo 루트에서 실행하세요')
 
-      let config = loadConfig()
       let decl = readDeclaration(detected.root)
       if (decl) {
         // 남이 만든 선언 파일일 수 있으므로, 승인·연결 전에 자격증명 포함 여부를 반드시 검사한다
@@ -37,14 +38,14 @@ export function registerInit(program: Command): void {
         console.log('✓ .rutter.yaml 생성')
       }
 
-      if (declarationStatus(decl, config) === 'needs-approval') {
+      if (declarationStatus(decl, loadConfig()) === 'needs-approval') {
         const ok = opts.yes || await confirm({ message: `'${decl.source}' rutter를 연결할까요?` })
         if (!ok) throw new PilotError('연결이 승인되지 않았습니다')
-        config = approveDeclaration(decl, config)
-        const conn = config.connections[config.connections.length - 1]!
-        if (conn.kind === 'git') cloneSource(conn)
-        loadSource(conn) // manifest 파싱 확인 — 실패하면 여기서 throw되어 config에 저장되지 않는다
-        saveConfig(config)
+        const approved: Declaration = decl
+        const conn = connectSource(current => {
+          const config = approveDeclaration(approved, current)
+          return { config, conn: connectionForDeclaration(approved, config)! }
+        })
         console.log(`✓ '${conn.id}' 연결됨`)
       }
 
