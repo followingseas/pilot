@@ -2,7 +2,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { join, isAbsolute } from 'node:path'
 import { parse } from 'yaml'
 import { z } from 'zod'
-import { ManifestError } from './errors.js'
+import { ManifestError, describeIssues } from './errors.js'
 
 export const SCOPES = ['organization', 'repository', 'project-local', 'personal'] as const
 export type Scope = (typeof SCOPES)[number]
@@ -134,10 +134,7 @@ export function parseManifest(dir: string): RutterManifest {
   catch (e) { throw new ManifestError(file, `YAML 파싱 실패: ${(e as Error).message}`) }
 
   const parsed = schema.safeParse(raw)
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0]
-    throw new ManifestError(file, `${issue?.path.join('.') || '(root)'}: ${issue?.message}`)
-  }
+  if (!parsed.success) throw new ManifestError(file, describeIssues(parsed.error.issues))
   const manifest = normalize(parsed.data)
   validatePaths(file, manifest)
   return manifest
