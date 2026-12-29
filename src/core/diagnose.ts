@@ -1,10 +1,10 @@
 import { existsSync } from 'node:fs'
 import { loadConfig } from './config.js'
 import { loadSource, loadProjectSource, type RutterSource } from './source.js'
-import { identifyProject } from './identify.js'
+import { identifyProject, type ProjectMatch } from './identify.js'
 import { synthesize } from './synthesize.js'
 import { lastSyncAt, shouldRevalidate } from './sync.js'
-import { ConflictError } from './errors.js'
+import { ConflictError, GitNotFoundError } from './errors.js'
 import { pilotContextPath } from './stub.js'
 
 export interface Diagnostics {
@@ -30,7 +30,12 @@ export function collectDiagnostics(cwd: string): Diagnostics {
     }
   }
 
-  const project = identifyProject(cwd, sources)
+  let project: ProjectMatch | null = null
+  try { project = identifyProject(cwd, sources) }
+  catch (e) {
+    if (!(e instanceof GitNotFoundError)) throw e
+    issues.push(`${e.message} — ${e.hint}`)
+  }
   if (project) {
     const local = loadProjectSource(project.root)
     if (local) sources.push(local)

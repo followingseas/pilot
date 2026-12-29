@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,6 +11,8 @@ beforeEach(() => {
   process.env.XDG_CONFIG_HOME = mkdtempSync(join(tmpdir(), 'cfg-'))
   process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), 'cache-'))
 })
+
+afterEach(() => { vi.unstubAllEnvs() })
 
 describe('mcp server', () => {
   it('pilot_get_context가 합성 결과를 반환한다', async () => {
@@ -138,6 +140,43 @@ describe('mcp server', () => {
       lockedFields: ['/security/signing/required']
     })
     expect(payload.resolvedSources[0].digest).toBe('sha256:aa')
+  })
+
+  it('pilot_get_context — git이 없으면 공통 컨텍스트와 함께 경고를 돌려준다', async () => {
+    const rutter = mkdtempSync(join(tmpdir(), 'rutter-'))
+    writeFileSync(join(rutter, 'rutter.yaml'), 'name: T\nscope: organization\n')
+    writeFileSync(join(rutter, 'rules.md'), '# 규칙')
+    const c = loadConfig()
+    c.connections.push({ id: 't', kind: 'local', location: rutter, priority: 0 })
+    saveConfig(c)
+    const server = createServer()
+    const [ct, st] = InMemoryTransport.createLinkedPair()
+    await server.connect(st)
+    const client = new Client({ name: 'test', version: '0.0.0' })
+    await client.connect(ct)
+
+    vi.stubEnv('PATH', rutter)
+    const res = await client.callTool({ name: 'pilot_get_context', arguments: { cwd: rutter } })
+    const payload = JSON.parse((res.content as { text: string }[])[0]!.text)
+    expect(payload.items[0].key).toBe('rules.md')
+    expect(payload.warnings[0]).toContain('git 실행 파일을 찾을 수 없습니다')
+    const policy = await client.callTool({ name: 'pilot_get_policy', arguments: { cwd: rutter, agent: 'claude' } })
+    expect(JSON.parse((policy.content as { text: string }[])[0]!.text).warnings).toEqual(payload.warnings)
+  })
+
+  it('pilot_resolve_release — git이 없으면 경로를 그대로 쓰고 이유를 경고로 알린다', async () => {
+    const proj = mkdtempSync(join(tmpdir(), 'proj-'))
+    const server = createServer()
+    const [ct, st] = InMemoryTransport.createLinkedPair()
+    await server.connect(st)
+    const client = new Client({ name: 'test', version: '0.0.0' })
+    await client.connect(ct)
+
+    vi.stubEnv('PATH', proj)
+    const res = await client.callTool({ name: 'pilot_resolve_release', arguments: { cwd: proj } })
+    const payload = JSON.parse((res.content as { text: string }[])[0]!.text)
+    expect(payload.installed).toBe(false)
+    expect(payload.warnings[0]).toContain('git 실행 파일을 찾을 수 없어')
   })
 
   it('pilot_get_policy — agent 필터된 rule과 문서 provenance를 반환한다', async () => {

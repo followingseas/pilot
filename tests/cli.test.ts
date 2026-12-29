@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { execFileSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync, mkdirSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync, mkdirSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -29,6 +29,24 @@ describe('pilot CLI', () => {
     const out = JSON.parse(run(['context', '--json']))
     expect(out.items[0].key).toBe('conventions/commit.md')
   })
+  it('git이 없어도 context는 공통 컨텍스트를 주고, apply는 git이 없다고 알린다', () => {
+    const rutter = mkdtempSync(join(tmpdir(), 'rutter-'))
+    writeFileSync(join(rutter, 'rutter.yaml'), 'name: T\nscope: organization\n')
+    writeFileSync(join(rutter, 'rules.md'), '# 규칙')
+    run(['connect', rutter, '--id', 't'])
+    // node만 있고 git은 없는 PATH
+    const bin = mkdtempSync(join(tmpdir(), 'bin-'))
+    symlinkSync(process.execPath, join(bin, 'node'))
+    env.PATH = bin
+    const outcome = (args: string[]) => spawnSync(process.execPath, [CLI[0]!, ...CLI.slice(1), ...args], { encoding: 'utf8', env })
+    const context = outcome(['context', '--json'])
+    expect(JSON.parse(context.stdout).items[0].key).toBe('rules.md')
+    expect(context.stderr).toContain('git 실행 파일을 찾을 수 없습니다')
+    const apply = outcome(['apply'])
+    expect(apply.status).toBe(1)
+    expect(apply.stderr).toContain('git 실행 파일을 찾을 수 없습니다')
+    expect(outcome(['doctor']).stdout).toContain('git 실행 파일을 찾을 수 없습니다')
+  }, 30_000)
   it('search가 스니펫을 반환한다', () => {
     const rutter = mkdtempSync(join(tmpdir(), 'rutter-'))
     writeFileSync(join(rutter, 'rutter.yaml'), 'name: T\nscope: organization\n')

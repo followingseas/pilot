@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { GitNotFoundError } from './errors.js'
 
 export const isGitUrl = (s: string): boolean => /^(https?:\/\/|git@|ssh:\/\/)/.test(s)
 
@@ -22,7 +24,13 @@ export function normalizeRemoteUrl(url: string): string {
 }
 
 export function runGit(args: string[], opts: { cwd: string }): string {
-  return execFileSync('git', args, { cwd: opts.cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  try {
+    return execFileSync('git', args, { cwd: opts.cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
+  } catch (e) {
+    // cwd가 없을 때도 ENOENT가 나므로 구분한다
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT' && existsSync(opts.cwd)) throw new GitNotFoundError()
+    throw e
+  }
 }
 
 /** relPath가 gitignore되는지 (git check-ignore: 무시=exit0, 아님=exit1). git repo 아니면 false */
@@ -31,6 +39,7 @@ export function isGitIgnored(projectRoot: string, relPath: string): boolean {
   catch { return false }
 }
 
+/** git 프로젝트가 아니면 null. git 실행 파일이 없으면 프로젝트 여부를 알 수 없으므로 GitNotFoundError를 던진다 */
 export function detectProject(cwd: string): { root: string; remote: string | null } | null {
   try {
     const root = runGit(['rev-parse', '--show-toplevel'], { cwd })
@@ -41,7 +50,8 @@ export function detectProject(cwd: string): { root: string; remote: string | nul
       remote = null
     }
     return { root, remote }
-  } catch {
+  } catch (e) {
+    if (e instanceof GitNotFoundError) throw e
     return null
   }
 }
