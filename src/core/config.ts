@@ -1,7 +1,9 @@
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
-import { join } from 'node:path'
+import {
+  chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync
+} from 'node:fs'
+import { join, resolve } from 'node:path'
 import { z } from 'zod'
-import { configDir } from './paths.js'
+import { configDir, realLocation } from './paths.js'
 import { PilotError, describeIssues } from './errors.js'
 
 const schema = z.object({
@@ -38,5 +40,17 @@ export function loadConfig(): PilotConfig {
 }
 export function saveConfig(c: PilotConfig): void {
   mkdirSync(configDir(), { recursive: true })
-  writeFileSync(file(), JSON.stringify(c, null, 2))
+  // 쓰는 도중에 죽거나 다른 프로세스가 읽어도 잘린 파일이 보이지 않게 한다
+  // symlink면 symlink를 바꾸지 않고 가리키는 파일에 쓴다. 그 파일이 아직 없을 수도 있다
+  const target = realLocation(resolve(file()))
+  const mode = statSync(target, { throwIfNoEntry: false })?.mode
+  const tmp = `${target}.tmp-${process.pid}`
+  try {
+    writeFileSync(tmp, JSON.stringify(c, null, 2), { mode })
+    if (mode !== undefined) chmodSync(tmp, mode)   // 만들 때의 권한은 umask로 줄어든다
+    renameSync(tmp, target)
+  } catch (e) {
+    rmSync(tmp, { force: true })
+    throw e
+  }
 }

@@ -7,6 +7,10 @@ import { sourceCacheDir, cacheDir } from './paths.js'
 
 const stampFile = (id: string) => join(sourceCacheDir(id), '.pilot-synced-at')
 
+export function clearSyncStamp(id: string): void {
+  rmSync(stampFile(id), { force: true })
+}
+
 export function lastSyncAt(id: string): number | null {
   const f = stampFile(id)
   if (!existsSync(f)) return null
