@@ -2,7 +2,8 @@ import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { join, resolve, basename } from 'node:path'
 import { parse, stringify } from 'yaml'
 import { z } from 'zod'
-import { normalizeRemoteUrl, isGitUrl } from './git.js'
+import { normalizeRemoteUrl, isGitUrl, hasEmbeddedCredentials } from './git.js'
+import { PilotError } from './errors.js'
 import type { PilotConfig, Connection } from './config.js'
 
 const schema = z.object({ source: z.string().min(1) })
@@ -20,6 +21,10 @@ export function readDeclaration(projectRoot: string): Declaration | null {
   return schema.parse(parse(readFileSync(file, 'utf8')))
 }
 export function writeDeclaration(projectRoot: string, source: string): void {
+  // 커밋되는 파일이다 — git URL로 인식하지 못하는 형식(ftp:// 등)이라도 자격증명은 기록하지 않는다
+  if (hasEmbeddedCredentials(source)) {
+    throw new PilotError('URL에 자격증명을 포함할 수 없습니다', 'git credential helper 또는 SSH 키를 사용하세요')
+  }
   writeFileSync(join(projectRoot, '.rutter.yaml'), stringify({ source }))
 }
 

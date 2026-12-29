@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readDeclaration, declarationStatus, approveDeclaration } from '../src/core/declaration.js'
+import { readDeclaration, writeDeclaration, declarationStatus, approveDeclaration } from '../src/core/declaration.js'
 import type { PilotConfig } from '../src/core/config.js'
 
 const baseConfig: PilotConfig = {
@@ -28,6 +28,17 @@ describe('declaration', () => {
     const decl = { source: 'https://github.com/acme/config.v2.git' }
     const approved = approveDeclaration(decl, baseConfig)
     expect(approved.connections[0]?.id).toBe('config-v2')
+  })
+  it('SCP 형식 source는 git 연결로 승인한다', () => {
+    const { connections } = approveDeclaration({ source: 'deploy@git.example.com:acme/rutter.git' }, baseConfig)
+    expect(connections[0]).toEqual({ id: 'rutter', kind: 'git', location: 'deploy@git.example.com:acme/rutter.git' })
+  })
+  it('git URL로 인식하지 못하는 형식이라도 자격증명은 기록하지 않는다', () => {
+    const root = mkdtempSync(join(tmpdir(), 'pilot-decl-'))
+    for (const source of ['ftp://user:sekrit@example.com/r', ' https://user:sekrit@example.com/r']) {
+      expect(() => writeDeclaration(root, source)).toThrow(/자격증명/)
+    }
+    expect(existsSync(join(root, '.rutter.yaml'))).toBe(false)
   })
   it('같은 source가 다른 id로 이미 연결돼 있으면 connected로 보고 중복을 안 만든다', () => {
     // 사용자가 pilot connect로 다른 id('followingseas')를 먼저 연결한 상황
