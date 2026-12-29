@@ -8,6 +8,7 @@ import { collectDiagnostics } from '../core/diagnose.js'
 import { readRelease } from '../core/release.js'
 import { readLock } from '../core/lock.js'
 import { loadPolicySets, rulesForAgent } from '../core/policy.js'
+import { GitNotFoundError } from '../core/errors.js'
 
 const asText = (data: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(data, null, 2) }] })
 
@@ -18,8 +19,8 @@ export function createServer(): McpServer {
     '현재 프로젝트에 적용되는 규약·문서를 provenance와 함께 반환한다',
     { cwd: z.string().optional() },
     ({ cwd }) => {
-      const { project, synthesis } = loadAll(cwd ?? process.cwd())
-      return asText({ project, items: synthesis.items, warnings: synthesis.warnings })
+      const { project, synthesis, projectWarnings } = loadAll(cwd ?? process.cwd())
+      return asText({ project, items: synthesis.items, warnings: [...projectWarnings, ...synthesis.warnings] })
     })
 
   server.tool('pilot_search_knowledge',
@@ -44,10 +45,16 @@ export function createServer(): McpServer {
     { cwd: z.string().optional() },
     ({ cwd }) => {
       const base = cwd ?? process.cwd()
-      const detected = detectProject(base)
-      const projectRoot = detected?.root ?? base
       const warnings: string[] = []
-      if (!detected) warnings.push(`'${base}'는 git 프로젝트가 아니라 해당 경로를 그대로 project root로 사용했습니다`)
+      let detected: ReturnType<typeof detectProject> = null
+      let reason = 'git 프로젝트가 아니라'
+      try { detected = detectProject(base) }
+      catch (e) {
+        if (!(e instanceof GitNotFoundError)) throw e
+        reason = 'git 실행 파일을 찾을 수 없어 git 프로젝트인지 알 수 없으므로'
+      }
+      const projectRoot = detected?.root ?? base
+      if (!detected) warnings.push(`'${base}'는 ${reason} 해당 경로를 그대로 project root로 사용했습니다`)
       const release = readRelease(projectRoot)
       const lock = readLock(projectRoot)
       if (!release && !lock) {
@@ -92,7 +99,7 @@ export function createServer(): McpServer {
     '지정한 agent에 적용되는 policy rule과 문서 provenance를 반환한다',
     { cwd: z.string().optional(), agent: z.enum(['claude', 'codex', 'copilot', 'generic']) },
     ({ cwd, agent }) => {
-      const { sources, synthesis } = loadAll(cwd ?? process.cwd())
+      const { sources, synthesis, projectWarnings } = loadAll(cwd ?? process.cwd())
       const sets = sources.flatMap(s => loadPolicySets(s))
       const applied = sets.filter(s => s.appliesTo.agents.some(a => a === agent || a === 'generic' || a === '*'))
       return asText({
@@ -102,7 +109,8 @@ export function createServer(): McpServer {
         rules: rulesForAgent(sets, agent),
         documents: synthesis.items.map(i => ({
           path: i.key, source: i.sourceId, shadowedBy: i.shadows.map(s => s.sourceId)
-        }))
+        })),
+        warnings: projectWarnings
       })
     })
 
