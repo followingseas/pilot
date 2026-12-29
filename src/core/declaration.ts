@@ -35,6 +35,16 @@ export function declarationStatus(decl: Declaration, config: PilotConfig): 'conn
   return findByLocation(config, key) ? 'connected' : 'needs-approval'
 }
 
+const MAX_ID_LENGTH = 64   // sourceCacheDir가 받는 길이
+
+/** 겹치면 -2, -3…을 붙인다. id는 캐시 디렉토리 이름이라 대소문자를 구분하지 않는 파일시스템에서도 겹치지 않아야 한다 */
+function uniqueId(base: string, taken: string[]): string {
+  const used = new Set(taken.map(t => t.toLowerCase()))
+  let id = base.slice(0, MAX_ID_LENGTH)
+  for (let n = 2; used.has(id); n++) id = `${base.slice(0, MAX_ID_LENGTH - `-${n}`.length)}-${n}`
+  return id
+}
+
 /** 선언을 승인·연결한다. 같은 위치가 이미 연결돼 있으면 중복 connection을 만들지 않고 재사용한다 */
 export function approveDeclaration(decl: Declaration, config: PilotConfig): PilotConfig {
   const key = declKey(decl)
@@ -50,8 +60,7 @@ export function approveDeclaration(decl: Declaration, config: PilotConfig): Pilo
 
   let id = basename(key).toLowerCase().replace(/[^a-z0-9-_]/g, '-').replace(/^[-_]+/, '')
   if (!id) id = 'source'
-  id = id.slice(0, 64)
-  while (config.connections.some(c => c.id === id)) id = `${id}-2`
+  id = uniqueId(id, config.connections.map(c => c.id))
   return {
     ...config,
     approvedDeclarations,

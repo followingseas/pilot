@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readDeclaration, writeDeclaration, declarationStatus, approveDeclaration } from '../src/core/declaration.js'
+import { sourceCacheDir } from '../src/core/paths.js'
 import type { PilotConfig } from '../src/core/config.js'
 
 const baseConfig: PilotConfig = {
@@ -28,6 +29,29 @@ describe('declaration', () => {
     const decl = { source: 'https://github.com/acme/config.v2.git' }
     const approved = approveDeclaration(decl, baseConfig)
     expect(approved.connections[0]?.id).toBe('config-v2')
+  })
+  const approveAll = (sources: string[], config = baseConfig): string[] =>
+    sources.reduce((c, source) => approveDeclaration({ source }, c), config).connections.map(c => c.id)
+
+  it('id가 여러 번 겹치면 -2, -3, -4를 차례로 붙인다', () => {
+    expect(approveAll(['a', 'b', 'c', 'd'].map(o => `https://example.com/${o}/rutter`)))
+      .toEqual(['rutter', 'rutter-2', 'rutter-3', 'rutter-4'])
+  })
+  it('이름이 길어도 접미사를 포함해 64자를 넘지 않고, 서로 다르다', () => {
+    const ids = approveAll(Array.from({ length: 11 }, (_, i) => `https://example.com/o${i}/${'x'.repeat(70)}`))
+    expect(new Set(ids).size).toBe(11)
+    for (const id of ids) {
+      expect(id.length).toBeLessThanOrEqual(64)
+      expect(() => sourceCacheDir(id)).not.toThrow()
+    }
+    expect(ids[1]).toBe(`${'x'.repeat(62)}-2`)
+    expect(ids[10]).toBe(`${'x'.repeat(61)}-11`)
+  })
+  it('대소문자만 다른 id도 겹친 것으로 본다 — 캐시 디렉토리가 같아질 수 있다', () => {
+    const config: PilotConfig = {
+      ...baseConfig, connections: [{ id: 'Rutter', kind: 'git', location: 'https://example.com/a/rutter' }]
+    }
+    expect(approveAll(['https://example.com/b/rutter'], config)).toEqual(['Rutter', 'rutter-2'])
   })
   it('SCP 형식 source는 git 연결로 승인한다', () => {
     const { connections } = approveDeclaration({ source: 'deploy@git.example.com:acme/rutter.git' }, baseConfig)
