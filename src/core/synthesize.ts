@@ -19,7 +19,7 @@ export interface ContextItem {
 }
 export interface SynthesisResult { items: ContextItem[]; warnings: string[] }
 
-// resolveWithin 실패(source 루트 탈출) 시 해당 항목만 건너뛰고 warning을 남긴다 — 전체 합성은 중단하지 않는다
+// resolveWithin 실패(source 루트 탈출, symlink 순환) 시 해당 항목만 건너뛰고 warning을 남긴다 — 전체 합성은 중단하지 않는다
 function* walkDocs(root: string, dir: string, sourceId: string, warnings: string[]): Generator<string> {
   for (const name of readdirSync(dir)) {
     if (EXCLUDE.has(name)) continue
@@ -29,7 +29,7 @@ function* walkDocs(root: string, dir: string, sourceId: string, warnings: string
       full = resolveWithin(root, rel)
     } catch (e) {
       if (!(e instanceof PilotError)) throw e
-      warnings.push(`${sourceId}: 항목 '${rel}'가 소스 루트를 벗어나 무시됨`)
+      warnings.push(`${sourceId}: 항목 '${rel}' 무시됨 — ${e.message}`)
       continue
     }
     const st = statSync(full)
@@ -49,7 +49,7 @@ function collectionDirs(s: RutterSource, warnings: string[]): string[] {
       abs.push(resolveWithin(s.rootDir, dirRel))
     } catch (e) {
       if (!(e instanceof PilotError)) throw e
-      warnings.push(`${s.id}: 수집 경로 '${dirRel}'가 소스 루트를 벗어나 무시됨`)
+      warnings.push(`${s.id}: 수집 경로 '${dirRel}' 무시됨 — ${e.message}`)
     }
   }
   return abs

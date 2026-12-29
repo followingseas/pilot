@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { synthesize } from '../src/core/synthesize.js'
@@ -48,6 +48,17 @@ describe('synthesize', () => {
     const r = synthesize([sourceA, sourceB], null)
     expect(r.items.find(i => i.key === 'conventions/commit.md')?.content).toBe('A 규칙')
     expect(r.warnings.some(w => w.includes('sourceB'))).toBe(true)
+  })
+  it('밖을 가리키거나 순환하는 symlink는 건너뛰고 이유를 경고로 남긴다', () => {
+    const s = makeSource('s', 'organization', 0, { 'conventions/ok.md': 'OK' }, { conventions: 'conventions', charts: 'maps' })
+    symlinkSync(join(mkdtempSync(join(tmpdir(), 'pilot-out-')), 'x.md'), join(s.rootDir, 'conventions/out.md'))
+    symlinkSync('loop.md', join(s.rootDir, 'conventions/loop.md'))
+    symlinkSync('maps', join(s.rootDir, 'maps'))
+    const r = synthesize([s], null)
+    expect(r.items.map(i => i.key)).toEqual(['conventions/ok.md'])
+    expect(r.warnings.find(w => w.includes('out.md'))).toMatch(/무시됨 — .*벗어납니다/)
+    expect(r.warnings.find(w => w.includes('loop.md'))).toMatch(/무시됨 — .*순환/)
+    expect(r.warnings.find(w => w.includes("수집 경로 'maps'"))).toMatch(/무시됨 — .*순환/)
   })
   it("'.' 폴백 시 rutter.yaml은 items에서 제외된다", () => {
     const s = makeSource('s', 'organization', 0,
